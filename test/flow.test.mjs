@@ -118,3 +118,95 @@ test('a unit that stops answering during the check is reported, not waited on fo
     await assert.rejects(checkDevice(d, { stockSha: pt.sha }), (e) => e.code === 'check-timeout');
   } finally { globalThis.setTimeout = orig; }
 });
+
+// ---- CrossPoint's own layout (the real 3 KB table, taken from a unit CrossPoint's installer had set up) ----
+import { readFileSync } from 'node:fs';
+import { CROSSPOINT_APP_SLOT_SIZE, APP_SLOT_SIZE, CROSSPOINT_PTABLE_SHA256 } from '../site/js/core.js';
+const cpTable = () => new Uint8Array(readFileSync(new URL('./fixtures/crosspoint-ptable.bin', import.meta.url)));
+// the zero-padded image reaches the wanted size with 0xff after the digest, which validateAppImage rejects: so build real ones
+// of the maximum size by growing the last segment instead
+const bigImage = (total) => makeImage({ segments: [[0x3c000020, 100], [0x40080000, total - 24 - 108 - 8 - 16 - 33 - 40]] });
+
+test('accepts CrossPoint\'s partition table, reports the layout and writes only app0', async () => {
+  const d = fakeDriver({ ptable: cpTable() });
+  const res = await installApp(d, await makeImage());
+  assert.equal(res.layout.id, 'crosspoint');
+  assert.equal(res.partitionSha, CROSSPOINT_PTABLE_SHA256);
+  assert.equal(writes(d).length, 1);
+  assert.equal(writes(d)[0][1], 0x10000);
+  assert.deepEqual(d.mem.slice(0x8000, 0x8000 + 0xc00), cpTable(), 'partition table untouched');
+  assert.ok(d.mem.slice(0x650000, 0x650100).every((b) => b === 0xff), 'second app slot untouched');
+});
+
+test('on CrossPoint\'s layout an image larger than its 6.25 MiB app slot is refused, nothing is written', async () => {
+  const d = fakeDriver({ ptable: cpTable() });
+  const big = new Uint8Array(CROSSPOINT_APP_SLOT_SIZE + 1); big[0] = 0xe9;
+  await assert.rejects(installApp(d, big), (e) => e.code === 'bad-image' && /larger than/.test(e.message));
+  assert.equal(writes(d).length, 0);
+});
+
+test('an image that fills the stock slot is fine on the stock layout and refused on CrossPoint\'s', async () => {
+  const pt = await stockPtable();
+  const stock = fakeDriver({ ptable: pt.bytes });
+  const img = await bigImage(CROSSPOINT_APP_SLOT_SIZE + 4096); // bigger than 6.25 MiB, far below 7.9 MiB
+  assert.ok(img.length > CROSSPOINT_APP_SLOT_SIZE && img.length < APP_SLOT_SIZE);
+  await installApp(stock, img, { stockSha: pt.sha });
+  assert.equal(writes(stock).length, 1);
+  const cp = fakeDriver({ ptable: cpTable() });
+  await assert.rejects(installApp(cp, img), (e) => e.code === 'bad-image');
+  assert.equal(writes(cp).length, 0);
+});
+
+test('with the check skipped the page passes the layout it found; without one the smaller slot is assumed', async () => {
+  const img = await bigImage(CROSSPOINT_APP_SLOT_SIZE + 4096);
+  const stockLayout = { id: 'stock', label: 'x', sha256: 'x', appSize: APP_SLOT_SIZE };
+  const d1 = fakeDriver({});
+  await installApp(d1, img, { skipCheck: true, layout: stockLayout });
+  assert.equal(writes(d1).length, 1);
+  const d2 = fakeDriver({});
+  await assert.rejects(installApp(d2, img, { skipCheck: true }), (e) => e.code === 'bad-image');
+  assert.equal(writes(d2).length, 0);
+});
+
+test('a CrossPoint unit that runs from app1 gets the image in app1 and app0 is left alone', async () => {
+  const d = fakeDriver({ ptable: cpTable() });
+  d.mem.set(otaEntry(2), 0xe000); // seq 2 selects app1
+  const marker = new Uint8Array(64).fill(0x5a); d.mem.set(marker, 0x10000); // what is in app0 must survive
+  const img = await makeImage();
+  const res = await installApp(d, img);
+  assert.equal(res.slot, 1);
+  assert.equal(res.appOffset, 0x650000);
+  assert.equal(writes(d).length, 1);
+  assert.equal(writes(d)[0][1], 0x650000);
+  assert.equal(md5Hex(d.mem.subarray(0x650000, 0x650000 + img.length)), createHash('md5').update(img).digest('hex'));
+  assert.deepEqual(d.mem.slice(0x10000, 0x10040), marker, 'app0 untouched');
+  assert.deepEqual(d.mem.slice(0x8000, 0x8000 + 0xc00), cpTable(), 'partition table untouched');
+  assert.ok(d.mem.slice(0xe000, 0xe020).every((v, i) => v === otaEntry(2)[i]), 'boot selection untouched');
+});
+
+test('a CrossPoint unit that runs from app0 still gets app0', async () => {
+  const d = fakeDriver({ ptable: cpTable() });
+  d.mem.set(otaEntry(1), 0xe000);
+  const res = await installApp(d, await makeImage());
+  assert.equal(res.slot, 0);
+  assert.equal(writes(d)[0][1], 0x10000);
+});
+
+test('the second slot is size-checked like the first, and with the check skipped the page passes the offset on', async () => {
+  const d = fakeDriver({ ptable: cpTable() });
+  d.mem.set(otaEntry(2), 0xe000);
+  const big = new Uint8Array(CROSSPOINT_APP_SLOT_SIZE + 1); big[0] = 0xe9;
+  await assert.rejects(installApp(d, big), (e) => e.code === 'bad-image');
+  assert.equal(writes(d).length, 0);
+  const info = await checkDevice(d, {});
+  const d2 = fakeDriver({});
+  await installApp(d2, await makeImage(), { skipCheck: true, layout: info.layout, appOffset: info.appOffset });
+  assert.equal(writes(d2)[0][1], 0x650000);
+});
+
+test('an unknown table is still refused, and the message carries its fingerprint', async () => {
+  const other = cpTable(); other[100] ^= 1;
+  const d = fakeDriver({ ptable: other });
+  await assert.rejects(installApp(d, await makeImage()), (e) => e.code === 'not-stock-layout' && /fingerprint: [0-9a-f]{16}/.test(e.hint));
+  assert.equal(writes(d).length, 0);
+});

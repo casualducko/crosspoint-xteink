@@ -49,7 +49,7 @@
     <div class="row">
       <button id="install" class="primary" type="button">Install CrossPoint</button>
     </div>
-    <p class="hint">Only the first app slot (0x10000) is written. Your bootloader, partition table, settings and books are not touched.</p>
+    <p class="hint">Only one app slot is written (normally the first, at 0x10000; on a unit with CrossPoint's own layout, the one that is running).  Your bootloader, partition table, settings and books are not touched.</p>
     <details>
       <summary>Want a copy of the Xteink firmware first?</summary>
       <p class="hint">Reading 8 MB over the browser's serial port stalls too often, so this page doesn't offer it. With
@@ -97,8 +97,8 @@
     <ul class="faq">
       <li><strong>The unit isn't in the list.</strong> It must be in download mode (step 1) and plugged in with a data cable. Try another USB port, and avoid hubs.</li>
       <li><strong>"Busy" or "could not open".</strong> Close other tabs or apps that use the unit's serial port (serial monitors, other flashers), then unplug and redo step 1.</li>
-      <li><strong>It says the partition table is not the stock one.</strong> This flasher only supports X4 Pro units with the original layout and refuses to write anything otherwise. Nothing was changed.</li>
-      <li><strong>It says the unit starts from the second app slot.</strong> An update has moved the unit there. Nothing was changed; a new image in the first slot would not run.</li>
+      <li><strong>It says the partition table is not one it knows.</strong> This flasher supports X4 Pro units with the original Xteink layout and the layout CrossPoint's installer writes, and refuses to write anything otherwise. Nothing was changed. If you see this, send the "fingerprint" shown with the message (and the Technical log) so the layout can be looked at.</li>
+      <li><strong>It says the unit starts from the second app slot.</strong> An update has moved the unit there. Nothing was changed; a new image in the first slot would not run. (On a unit with CrossPoint's own layout this does not apply: the flasher writes into whichever of its two slots is running.)</li>
       <li><strong>After flashing nothing happens.</strong> Unplug the cable, wait 15 seconds, plug it in again and press the power button briefly. If it still does nothing, redo step 1 and flash again.</li>
       <li><strong>Linux:</strong> if the browser can't open the port, add yourself to the <code>dialout</code> (Debian/Ubuntu) or <code>uucp</code> (Arch/Fedora) group, then log out and in.</li>
     </ul>

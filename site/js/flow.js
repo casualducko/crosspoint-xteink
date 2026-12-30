@@ -4,13 +4,13 @@
 // driver: { connect(), chipName(), flashSizeBytes(), read(addr, len, onProgress), write(addr, bytes, onProgress),
 //           md5(addr, len), reset(), disconnect() }
 import {
-  APP_OFFSET, APP_SLOT_SIZE, FLASH_SIZE, PTABLE_OFFSET, PTABLE_LEN, OTADATA_OFFSET, OTADATA_LEN,
+  APP_OFFSET, APP_SLOT_SIZE, CROSSPOINT_APP_SLOT_SIZE, FLASH_SIZE, PTABLE_OFFSET, PTABLE_LEN, OTADATA_OFFSET, OTADATA_LEN,
   FlasherError, activeAppSlot, checkPartitionTable, md5Hex, sha256Hex, validateAppImage,
 } from './core.js';
 
 const noop = () => {};
 
-// Read-only checks: ESP32-S3, 16 MB flash, stock X4 Pro partition table. Throws FlasherError when something is off.
+// Read-only checks: ESP32-S3, 16 MB flash, a known partition table (stock X4 Pro or CrossPoint), booting from the first app slot. Throws FlasherError when something is off.
 // Each device call is limited so a silent unit shows an error instead of an endless "checking". onCheck(text) says what is
 // being asked right now.
 const withTimeout = (promise, what, ms = 25000) => {
@@ -40,42 +40,47 @@ export async function checkDevice(driver, { log = noop, stockSha, onCheck = noop
   if (!res.ok) {
     throw new FlasherError(
       'not-stock-layout',
-      "This device's partition table is not the stock X4 Pro layout, so the app slot may not be at 0x10000.",
-      'Nothing was changed. If you installed another firmware or changed the layout, use a full-flash tool of your own instead.',
+      "This device's partition table is not one this flasher knows (the stock X4 Pro layout or CrossPoint's), so the app slot may not be at 0x10000.",
+      `Nothing was changed. If you installed another firmware or changed the layout, use a full-flash tool of your own instead. (Partition table fingerprint: ${res.sha.slice(0, 16)}.)`,
     );
   }
-  // The image goes to app0. If the bootloader starts app1, the new firmware would never run.
+  // The image replaces the firmware the bootloader starts, so it keeps being started. The stock layout only allows app0 (its
+  // second slot belongs to Xteink's updater); CrossPoint's layout allows both of its equal slots.
   onCheck('Checking which app slot starts...');
   const ota = await withTimeout(driver.read(OTADATA_OFFSET, OTADATA_LEN, noop), 'reading the boot slot');
   const slot = activeAppSlot(ota);
   log(`Boot slot: app${slot}`);
-  if (slot !== 0) {
+  const appOffset = res.layout.slots[slot];
+  if (appOffset === undefined) {
     throw new FlasherError(
       'not-app0',
       'This X4 Pro starts its firmware from the second app slot, so a new image in the first slot would not run.',
       'Nothing was changed. Update the unit with the Xteink updater first, or use esptool (see the guide).',
     );
   }
-  return { chip, flash, partitionSha: res.sha };
+  return { chip, flash, partitionSha: res.sha, layout: res.layout, slot, appOffset };
 }
 
 // Writes `bytes` to the app slot and checks it landed (MD5 of the flash range vs. the image).
 // onStep(id, label) announces phases; onProgress(fraction) reports the write/read progress of the current phase.
 // skipCheck: the page already ran checkDevice on this connection; asking the unit again only adds reads that can stall.
-export async function installApp(driver, bytes, { onStep = noop, onProgress = noop, log = noop, stockSha, onCheck = noop, skipCheck = false } = {}) {
+// layout, appOffset: with skipCheck, what the page found (from checkDevice): the image is held to that slot's size and written
+// at that offset. Without them the smaller of the known slots and app0 are assumed.
+export async function installApp(driver, bytes, { onStep = noop, onProgress = noop, log = noop, stockSha, onCheck = noop, skipCheck = false, layout, appOffset } = {}) {
   onStep('check', 'Checking your X4 Pro');
-  const info = skipCheck ? {} : await checkDevice(driver, { log, stockSha, onCheck });
+  const info = skipCheck ? { layout, appOffset } : await checkDevice(driver, { log, stockSha, onCheck });
   onStep('verify-file', 'Checking the firmware file');
-  const img = await validateAppImage(bytes);
+  const img = await validateAppImage(bytes, info.layout ? info.layout.appSize : CROSSPOINT_APP_SLOT_SIZE);
   log(`Image OK: ${img.size.toLocaleString()} bytes, ${img.segments} segments`);
   // The loader pads the image to a multiple of 4 with 0xFF before writing; compare what is on the flash, so do the same.
   const padded = new Uint8Array(Math.ceil(bytes.length / 4) * 4).fill(0xff);
   padded.set(bytes);
   onStep('write', 'Writing the firmware (do not unplug)');
-  await driver.write(APP_OFFSET, bytes, onProgress);
+  const offset = info.appOffset === undefined ? APP_OFFSET : info.appOffset;
+  await driver.write(offset, bytes, onProgress);
   onStep('verify-write', 'Verifying what was written');
   const want = md5Hex(padded);
-  const got = String(await driver.md5(APP_OFFSET, padded.length)).toLowerCase();
+  const got = String(await driver.md5(offset, padded.length)).toLowerCase();
   log(`Flash MD5 ${got}, expected ${want}`);
   if (got !== want) {
     throw new FlasherError('verify-failed', 'The written data does not match the firmware file.', 'The write did not complete cleanly. Try again; if it keeps failing, try another USB cable or port.');

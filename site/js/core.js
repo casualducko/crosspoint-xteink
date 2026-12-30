@@ -8,6 +8,17 @@ export const PTABLE_OFFSET = 0x8000;
 export const PTABLE_LEN = 0xc00;
 // SHA-256 of the 3 KB partition table at 0x8000 on the stock X4 Pro (the same on three units checked).
 export const STOCK_PTABLE_SHA256 = '601dfe32ceb78f9bf441fdec3047291a65bce575f41396d8555ca446f173ebef';
+// SHA-256 of the partition table that CrossPoint's own installer writes (two 6.25 MiB app slots, checked on a real unit).
+export const CROSSPOINT_PTABLE_SHA256 = 'bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce';
+export const CROSSPOINT_APP_SLOT_SIZE = 0x640000; // 6.25 MiB; app1 starts right behind it at 0x650000
+// The partition layouts this flasher trusts. Both have app0 at 0x10000 and otadata at 0xe000. `slots` lists where the image may
+// go, indexed by the app slot the bootloader starts (the image replaces the firmware that is running now, so it keeps being
+// started). On the stock layout only app0 is used (the second slot belongs to Xteink's updater); CrossPoint's two slots are the
+// same size and both are ordinary app slots.
+export const LAYOUTS = [
+  { id: 'stock', label: 'stock X4 Pro layout', sha256: STOCK_PTABLE_SHA256, appSize: APP_SLOT_SIZE, slots: [APP_OFFSET] },
+  { id: 'crosspoint', label: 'CrossPoint layout', sha256: CROSSPOINT_PTABLE_SHA256, appSize: CROSSPOINT_APP_SLOT_SIZE, slots: [APP_OFFSET, 0x650000] },
+];
 export const OTADATA_OFFSET = 0xe000; // two 4 KB sectors that say which app slot the bootloader starts
 export const OTADATA_LEN = 0x2000;
 export const ESP32_S3_CHIP_ID = 9;
@@ -66,10 +77,11 @@ export function md5Hex(bytes) {
 
 // Structural check of an ESP32-S3 app image: header, segments, XOR checksum and the appended SHA-256 digest.
 // Returns { size, segments, entry }; throws FlasherError('bad-image') when something is off.
-export async function validateAppImage(bytes) {
+// maxSize: the size of the app slot the image is going into.
+export async function validateAppImage(bytes, maxSize = APP_SLOT_SIZE) {
   const bad = (m) => new FlasherError('bad-image', m, 'Use a firmware file made for the Xteink X4 Pro (an "app" .bin, not a full-flash image).');
   if (!(bytes instanceof Uint8Array) || bytes.length < 32) throw bad('That file is too small to be a firmware image.');
-  if (bytes.length > APP_SLOT_SIZE) throw bad(`The image is ${bytes.length.toLocaleString()} bytes, larger than the 7.9 MB app slot.`);
+  if (bytes.length > maxSize) throw bad(`The image is ${bytes.length.toLocaleString()} bytes, larger than this unit's ${(maxSize / 1048576).toFixed(1)} MB app slot.`);
   if (bytes[0] !== 0xe9) throw bad('This is not an ESP firmware image (it does not start with the 0xE9 magic byte).');
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const segCount = bytes[1];
@@ -131,9 +143,16 @@ export function activeAppSlot(otadata) {
   return best === null ? 0 : (best - 1) % 2;
 }
 
-export async function checkPartitionTable(ptableBytes, expectedSha = STOCK_PTABLE_SHA256) {
+// Recognises the partition table. `expected` is normally left out (every layout in LAYOUTS is accepted); a SHA-256 string
+// makes it accept only that table, as the stock layout (the tests use this with their own fake table).
+// Returns { ok, sha, layout }; layout is null when the table is not a known one.
+export async function checkPartitionTable(ptableBytes, expected) {
   const sha = await sha256Hex(ptableBytes);
-  return { ok: sha === expectedSha, sha };
+  const known = typeof expected === 'string'
+    ? [{ id: 'stock', label: 'stock X4 Pro layout', sha256: expected, appSize: APP_SLOT_SIZE, slots: [APP_OFFSET] }]
+    : (expected || LAYOUTS);
+  const layout = known.find((l) => l.sha256 === sha) || null;
+  return { ok: !!layout, sha, layout };
 }
 
 // Validates and normalises the release manifest (manifest.json).

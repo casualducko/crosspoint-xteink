@@ -95,6 +95,8 @@ function setChecks(items) {
   ul.replaceChildren(...items.map(([cls, text]) => { const li = document.createElement('li'); li.className = cls; li.textContent = text; return li; }));
 }
 
+let deviceCheck = null; // what checkDevice found (layout, slot, where to write); the install step uses it
+
 async function onConnect() {
   if (busy) return;
   setBusy(true);
@@ -111,8 +113,10 @@ async function onConnect() {
     setChecks([
       ['ok', `Chip: ${info.chip}`],
       ['ok', `Flash: ${info.flash / 1048576} MB`],
-      ['ok', 'Partition table: stock X4 Pro layout'],
+      ['ok', `Partition table: ${info.layout.label}`],
+      ...(info.slot === 1 ? [['ok', 'Running from the second app slot: the new firmware goes there, replacing the one that runs now']] : []),
     ]);
+    deviceCheck = info;
     setConnected(true);
     $('actions').hidden = false;
     $('actions').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -166,7 +170,7 @@ function onProgressDetail(f) {
 
 const hooks = (bytes = 0) => {
   jobBytes = bytes;
-  return { log, skipCheck: true, onStep: (id) => { setPhase(id); startPhase(id); }, onProgress: onProgressDetail };
+  return { log, skipCheck: true, layout: deviceCheck && deviceCheck.layout, appOffset: deviceCheck ? deviceCheck.appOffset : undefined, onStep: (id) => { setPhase(id); startPhase(id); }, onProgress: onProgressDetail };
 };
 
 async function run(title, phaseIds, job, doneTitle, doneLines) {
