@@ -219,10 +219,27 @@ test('a stock-geometry table with a littlefs data partition is accepted like sto
   assert.equal(d.mem.slice(0x7f0000, 0x7f0040).every((v) => v === 0xff), true, 'app1 untouched');
 });
 
-test('the littlefs layout refuses a unit that boots app1 and writes nothing', async () => {
+test('the littlefs layout writes into app1 when the unit runs from it, and leaves app0, the table and otadata alone', async () => {
   const d = fakeDriver({ ptable: lfsTable() });
   d.mem.set(otaEntry(2), 0xe000);
-  await assert.rejects(installApp(d, await makeImage()), (e) => e.code === 'not-app0');
+  const marker = new Uint8Array(64).fill(0x5a); d.mem.set(marker, 0x10000);
+  const img = await makeImage();
+  const res = await installApp(d, img);
+  assert.equal(res.slot, 1);
+  assert.equal(res.appOffset, 0x7f0000);
+  assert.equal(writes(d).length, 1);
+  assert.equal(writes(d)[0][1], 0x7f0000);
+  assert.equal(md5Hex(d.mem.subarray(0x7f0000, 0x7f0000 + img.length)), createHash('md5').update(img).digest('hex'));
+  assert.deepEqual(d.mem.slice(0x10000, 0x10040), marker, 'app0 untouched');
+  assert.deepEqual(d.mem.slice(0x8000, 0x8000 + 0xc00), lfsTable(), 'partition table untouched');
+  assert.ok(d.mem.slice(0xe000, 0xe020).every((v, k) => v === otaEntry(2)[k]), 'boot selection untouched');
+});
+
+test('the stock layout itself still refuses a unit that boots app1 (see the app1 test above)', async () => {
+  const pt = await stockPtable();
+  const d = fakeDriver({ ptable: pt.bytes });
+  d.mem.set(otaEntry(2), 0xe000);
+  await assert.rejects(installApp(d, await makeImage(), { stockSha: pt.sha }), (e) => e.code === 'not-app0');
   assert.equal(writes(d).length, 0);
 });
 
