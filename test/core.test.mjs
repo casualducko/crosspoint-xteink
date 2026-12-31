@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
-import { md5Hex, sha256Hex, validateAppImage, parseManifest, explainError, FlasherError, STOCK_PTABLE_SHA256, APP_SLOT_SIZE } from '../site/js/core.js';
+import { md5Hex, sha256Hex, validateAppImage, parseManifest, explainError, FlasherError, STOCK_PTABLE_SHA256, APP_SLOT_SIZE, describePartitionTable, formatPartitionTable } from '../site/js/core.js';
 import { makeImage } from './helpers.mjs';
 
 test('md5Hex matches node:crypto for many lengths', () => {
@@ -96,4 +96,15 @@ test('the known layouts: stock and CrossPoint, each recognised by its own table 
   const bad = await checkPartitionTable(cp);
   assert.equal(bad.ok, false);
   assert.equal(bad.layout, null);
+});
+
+test('describePartitionTable reads the real CrossPoint table and copes with junk', () => {
+  const real = new Uint8Array(readFileSync(new URL('./fixtures/crosspoint-ptable.bin', import.meta.url)));
+  const e = describePartitionTable(real);
+  assert.deepEqual(e.map((x) => x.name), ['nvs', 'otadata', 'app0', 'app1', 'spiffs', 'coredump']);
+  assert.equal(e[2].offset, 0x10000); assert.equal(e[2].size, 0x640000); assert.equal(e[3].offset, 0x650000);
+  assert.match(formatPartitionTable(e), /^nvs 0x9000\+0x5000 \(type 1\/2\), otadata /);
+  assert.deepEqual(describePartitionTable(new Uint8Array(3072).fill(0xff)), []);
+  assert.deepEqual(describePartitionTable(new Uint8Array(0)), []);
+  assert.equal(formatPartitionTable([]), 'no readable partition entries');
 });

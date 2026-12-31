@@ -5,7 +5,7 @@
 //           md5(addr, len), reset(), disconnect() }
 import {
   APP_OFFSET, APP_SLOT_SIZE, CROSSPOINT_APP_SLOT_SIZE, FLASH_SIZE, PTABLE_OFFSET, PTABLE_LEN, OTADATA_OFFSET, OTADATA_LEN,
-  FlasherError, activeAppSlot, checkPartitionTable, md5Hex, sha256Hex, validateAppImage,
+  FlasherError, activeAppSlot, checkPartitionTable, describePartitionTable, formatPartitionTable, md5Hex, sha256Hex, validateAppImage,
 } from './core.js';
 
 const noop = () => {};
@@ -37,11 +37,13 @@ export async function checkDevice(driver, { log = noop, stockSha, onCheck = noop
   const pt = await withTimeout(driver.read(PTABLE_OFFSET, PTABLE_LEN, noop), 'reading the partition table');
   const res = await checkPartitionTable(pt, stockSha);
   log(`Partition table SHA-256 ${res.sha.slice(0, 16)}...`);
+  const tableText = formatPartitionTable(describePartitionTable(pt));
+  if (!res.ok) log(`Partition table entries: ${tableText}`);
   if (!res.ok) {
     throw new FlasherError(
       'not-stock-layout',
       "This device's partition table is not one this flasher knows (the stock X4 Pro layout or CrossPoint's), so the app slot may not be at 0x10000.",
-      `Nothing was changed. If you installed another firmware or changed the layout, use a full-flash tool of your own instead. (Partition table fingerprint: ${res.sha.slice(0, 16)}.)`,
+      `Nothing was changed. If you installed another firmware or changed the layout, use a full-flash tool of your own instead. (Partition table fingerprint: ${res.sha.slice(0, 16)}. Entries: ${tableText}.)`,
     );
   }
   // The image replaces the firmware the bootloader starts, so it keeps being started. The stock layout only allows app0 (its

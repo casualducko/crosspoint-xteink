@@ -155,6 +155,26 @@ export async function checkPartitionTable(ptableBytes, expected) {
   return { ok: !!layout, sha, layout };
 }
 
+// Reads the entries of an ESP32 partition table (32-byte records starting 0xAA 0x50, ended by the 0xEB 0xEB MD5 record or erased flash).
+// Used only to describe an unknown table in a refusal, so a report says what the layout is. Never decides whether to write.
+export function describePartitionTable(bytes) {
+  const out = [];
+  if (!bytes || bytes.length < 32) return out;
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let i = 0; i + 32 <= bytes.length && out.length < 24; i += 32) {
+    if (bytes[i] !== 0xaa || bytes[i + 1] !== 0x50) break;
+    let name = '';
+    for (let j = 12; j < 28 && bytes[i + j] !== 0; j++) name += String.fromCharCode(bytes[i + j]);
+    out.push({ name, type: bytes[i + 2], subtype: bytes[i + 3], offset: dv.getUint32(i + 4, true), size: dv.getUint32(i + 8, true) });
+  }
+  return out;
+}
+
+export function formatPartitionTable(entries) {
+  if (!entries.length) return 'no readable partition entries';
+  return entries.map((e) => `${e.name || '?'} 0x${e.offset.toString(16)}+0x${e.size.toString(16)} (type ${e.type}/${e.subtype})`).join(', ');
+}
+
 // Validates and normalises the release manifest (manifest.json).
 export function parseManifest(m) {
   if (!m || typeof m !== 'object') throw new FlasherError('bad-manifest', 'The firmware list could not be read.');

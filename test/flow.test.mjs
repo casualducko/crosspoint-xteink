@@ -205,8 +205,11 @@ test('the second slot is size-checked like the first, and with the check skipped
 });
 
 test('an unknown table is still refused, and the message carries its fingerprint', async () => {
-  const other = cpTable(); other[100] ^= 1;
+  const other = cpTable(); other[2000] ^= 1; // padding after the entries: a different table fingerprint, same entries
   const d = fakeDriver({ ptable: other });
-  await assert.rejects(installApp(d, await makeImage()), (e) => e.code === 'not-stock-layout' && /fingerprint: [0-9a-f]{16}/.test(e.hint));
+  const logs = [];
+  await assert.rejects(installApp(d, await makeImage(), { log: (l) => logs.push(l) }), (e) => e.code === 'not-stock-layout' && /fingerprint: [0-9a-f]{16}/.test(e.hint)
+    && /Entries: nvs 0x9000\+0x5000 \(type 1\/2\), otadata 0xe000\+0x2000/.test(e.hint) && /app1 0x650000\+0x640000/.test(e.hint));
   assert.equal(writes(d).length, 0);
+  assert.ok(logs.some((l) => /Partition table entries: nvs/.test(l)), 'the entries are logged too');
 });
