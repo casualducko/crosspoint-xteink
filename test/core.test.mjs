@@ -84,7 +84,7 @@ test('a real X4 Pro dump has the pinned partition table and boots app0 (set X4PR
 
 test('the known layouts: stock and CrossPoint, each recognised by its own table only', async () => {
   const { LAYOUTS, checkPartitionTable, CROSSPOINT_PTABLE_SHA256 } = await import('../site/js/core.js');
-  assert.deepEqual(LAYOUTS.map((l) => l.id), ['stock', 'crosspoint']);
+  assert.deepEqual(LAYOUTS.map((l) => l.id), ['stock', 'stock-littlefs', 'crosspoint']);
   for (const l of LAYOUTS) assert.match(l.sha256, /^[0-9a-f]{64}$/);
   const cp = new Uint8Array(readFileSync(new URL('./fixtures/crosspoint-ptable.bin', import.meta.url)));
   const r = await checkPartitionTable(cp);

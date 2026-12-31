@@ -6,7 +6,7 @@ The build adds a **two-unit mode**: two X4 Pros pair by ESP-NOW radio and read a
 - **Use it:** the Pages site of this repository (Settings, Pages). Hold the left page button while plugging in USB, click Connect, click Install.
 - **Only the X4 Pro** (ESP32-S3, 16 MB). The original X4 and the X3 are refused.
 - **Safe by construction:** the page writes only one app slot (the first, 0x10000; on CrossPoint's layout possibly the second, 0x650000) after it has checked the chip, the flash size, that the partition
-  table is the stock X4 Pro one or the one CrossPoint's own installer writes (SHA-256s pinned in `site/js/core.js`; the image must fit that
+  table is the stock X4 Pro one, the same layout with a littlefs data partition (seen on a user's unit), or the one CrossPoint's own installer writes (SHA-256s pinned in `site/js/core.js`; the image must fit that
   layout's app slot: 7.9 MiB on the stock layout, 6.25 MiB on CrossPoint's) and which app slot the bootloader starts (otadata; on the stock layout it must be the first, on CrossPoint's layout the image goes into whichever of its two slots is running); it validates the image
   (header, checksum, digest) before writing and compares the loader's MD5 of the flash with the file afterwards. The bootloader, partition
   table, settings and SD card are not touched. It offers no backup or restore: reading 8 MB over WebSerial stalled on real hardware, so the page shows the

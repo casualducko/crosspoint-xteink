@@ -15,8 +15,12 @@ export const CROSSPOINT_APP_SLOT_SIZE = 0x640000; // 6.25 MiB; app1 starts right
 // go, indexed by the app slot the bootloader starts (the image replaces the firmware that is running now, so it keeps being
 // started). On the stock layout only app0 is used (the second slot belongs to Xteink's updater); CrossPoint's two slots are the
 // same size and both are ordinary app slots.
+// Stock X4 Pro geometry with the data partition named littlefs (subtype 0x83) instead of spiffs (0x82): reported by a user, reproduced
+// from its entries (the rebuilt table has this exact SHA-256). Same app slots as stock, so it is treated like stock.
+export const STOCK_LITTLEFS_PTABLE_SHA256 = '0c5305037c0c9c4e22e23405fc6ca35e022f3f45318ec77fcc9e2fbbcf5f23b3';
 export const LAYOUTS = [
   { id: 'stock', label: 'stock X4 Pro layout', sha256: STOCK_PTABLE_SHA256, appSize: APP_SLOT_SIZE, slots: [APP_OFFSET] },
+  { id: 'stock-littlefs', label: 'stock-style layout (littlefs data partition)', sha256: STOCK_LITTLEFS_PTABLE_SHA256, appSize: APP_SLOT_SIZE, slots: [APP_OFFSET] },
   { id: 'crosspoint', label: 'CrossPoint layout', sha256: CROSSPOINT_PTABLE_SHA256, appSize: CROSSPOINT_APP_SLOT_SIZE, slots: [APP_OFFSET, 0x650000] },
 ];
 export const OTADATA_OFFSET = 0xe000; // two 4 KB sectors that say which app slot the bootloader starts

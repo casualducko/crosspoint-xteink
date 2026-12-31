@@ -204,6 +204,28 @@ test('the second slot is size-checked like the first, and with the check skipped
   assert.equal(writes(d2)[0][1], 0x650000);
 });
 
+const lfsTable = () => new Uint8Array(readFileSync(new URL('./fixtures/stock-littlefs-ptable.bin', import.meta.url)));
+
+test('a stock-geometry table with a littlefs data partition is accepted like stock: app0 only, full stock slot size', async () => {
+  const d = fakeDriver({ ptable: lfsTable() });
+  d.mem.set(otaEntry(1), 0xe000);
+  const img = await bigImage(APP_SLOT_SIZE);
+  const res = await installApp(d, img);
+  assert.equal(res.slot, 0);
+  assert.equal(res.appOffset, 0x10000);
+  assert.equal(writes(d).length, 1);
+  assert.equal(writes(d)[0][1], 0x10000);
+  assert.deepEqual(d.mem.slice(0x8000, 0x8000 + 0xc00), lfsTable(), 'partition table untouched');
+  assert.equal(d.mem.slice(0x7f0000, 0x7f0040).every((v) => v === 0xff), true, 'app1 untouched');
+});
+
+test('the littlefs layout refuses a unit that boots app1 and writes nothing', async () => {
+  const d = fakeDriver({ ptable: lfsTable() });
+  d.mem.set(otaEntry(2), 0xe000);
+  await assert.rejects(installApp(d, await makeImage()), (e) => e.code === 'not-app0');
+  assert.equal(writes(d).length, 0);
+});
+
 test('an unknown table is still refused, and the message carries its fingerprint', async () => {
   const other = cpTable(); other[2000] ^= 1; // padding after the entries: a different table fingerprint, same entries
   const d = fakeDriver({ ptable: other });
